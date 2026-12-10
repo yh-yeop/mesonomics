@@ -1,6 +1,7 @@
 // 메소노믹스 설치판 (Windows · Android 공용).
 // 창은 배포된 사이트(GitHub Pages)를 그대로 연다: 사이트를 고치면 앱도 따라 바뀌고,
-// 출처가 같아서 Firebase 로그인 · 동기화가 웹과 똑같이 동작한다(Android 는 Google 이 웹뷰 로그인을 막음).
+// 출처가 같아서 Firebase 로그인 · 동기화가 웹과 똑같이 동작한다. Android 는 Google 이 웹뷰 로그인을 막아서
+// 1.4.0 부터 MainActivity.kt 의 MesoNative.googleLogin(기본 계정 창)으로 토큰을 받는다 (docs/android-google-login.md).
 // 오프라인은 사이트의 서비스 워커가 맡는다. 앱 자체의 새 버전은 update.rs.
 
 mod update;

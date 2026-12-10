@@ -462,15 +462,41 @@ Meso.sync = (function(M){
     watchStart();
     schedule(0);
   }
-  function blocked(){ return !!(window.MesoApp && window.MesoApp.platform === "android"); }
+  // Android 앱(웹뷰)에서는 Google 이 로그인 페이지를 막는다(disallowed_useragent).
+  // 1.4.0 부터는 앱이 기본 계정 창으로 ID 토큰을 받아 준다(MesoNative.googleLogin) → signInWithCredential.
+  // 그보다 옛 Android 앱만 막힌 것으로 본다. (docs/android-google-login.md)
+  function native(){
+    var n = window.MesoNative;
+    return n && typeof n.googleLogin === "function" ? n : null;
+  }
+  function blocked(){ return !!(window.MesoApp && window.MesoApp.platform === "android") && !native(); }
+  var NATIVE_MS = 5 * 60 * 1000;
+  function nativeCred(){
+    return new Promise(function(resolve, reject){
+      var done = function(r){
+        clearTimeout(t);
+        window.__mesoNativeLogin = null;
+        if (r && r.idToken) resolve(fb.auth.GoogleAuthProvider.credential(r.idToken));
+        else {
+          var e = new Error((r && r.error) || "no-token");
+          e.code = "native/" + ((r && r.error) || "no-token");
+          reject(e);
+        }
+      };
+      var t = setTimeout(function(){ done({error: "timeout"}); }, NATIVE_MS);
+      window.__mesoNativeLogin = done;
+      native().googleLogin();
+    });
+  }
   function login(){
     if (!CFG) return Promise.resolve();
     if (blocked()){
-      M.toast("Android 앱에서는 Google 로그인이 막혀 있음. 백업·불러오기로 옮길 것");
+      M.toast("이 앱 버전은 Google 로그인이 안 됨. 앱을 1.4.0 이상으로 업데이트할 것");
       return Promise.resolve();
     }
     set({status: "loading"});
     return loadSdk().then(function(){
+      if (native()) return nativeCred().then(function(c){ return fb.auth().signInWithCredential(c); });
       var p = new fb.auth.GoogleAuthProvider();
       return fb.auth().signInWithPopup(p).catch(function(e){
         // 팝업이 막힌 브라우저는 페이지 이동 방식으로
@@ -483,7 +509,8 @@ Meso.sync = (function(M){
       });
     }).catch(function(e){
       set({status: st.user ? "idle" : "out"});
-      if (e && /popup-closed|cancelled-popup/.test(e.code)) return;
+      if (e && /popup-closed|cancelled-popup|native\/cancelled/.test(e.code)) return;
+      if (e && e.code === "native/no-account"){ M.toast("휴대폰에 Google 계정이 없음. 설정 → 계정에서 추가한 뒤 다시"); return; }
       M.toast("로그인 실패: " + (e && (e.message || e.code) || e));
     });
   }
@@ -518,7 +545,10 @@ Meso.sync = (function(M){
       lsSet(BASE_KEY, null);
       return user.delete().catch(function(e){
         if (!e || e.code !== "auth/requires-recent-login") throw e;
-        return user.reauthenticateWithPopup(new fb.auth.GoogleAuthProvider()).then(function(){ return user.delete(); });
+        var re = native()
+          ? nativeCred().then(function(c){ return user.reauthenticateWithCredential(c); })
+          : user.reauthenticateWithPopup(new fb.auth.GoogleAuthProvider());
+        return re.then(function(){ return user.delete(); });
       });
     }).then(function(){
       lsSet(ON_KEY, null);
@@ -557,7 +587,7 @@ Meso.sync = (function(M){
 
   return {
     state: function(){ return st; },
-    // Android 앱(웹뷰)에서는 Google 이 로그인 화면을 막는다
+    // 옛 Android 앱(1.3.0 이하)은 Google 로그인을 못 한다
     blocked: blocked,
     pending: function(){ return ask ? {lc: ask.lc, rc: ask.rc} : null; },
     login: login, logout: logout, choose: choose, deleteAccount: deleteAccount,
